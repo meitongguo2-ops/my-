@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>共情引擎 - 人工智能情感计算实验室</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <style>
+        /* 自定义滚动条和日志终端样式 */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        .terminal-text { font-family: 'Courier New', Courier, monospace; }
+        .log-enter-active, .log-leave-active { transition: all 0.3s ease; }
+        .log-enter-from, .log-leave-to { opacity: 0; transform: translateX(-20px); }
+    </style>
+</head>
+<body class="bg-slate-50 h-screen flex flex-col overflow-hidden text-slate-800">
+
+<div id="app" class="h-full flex flex-col">
+    <header class="bg-white shadow-sm border-b border-slate-200 px-6 py-4 flex justify-between items-center z-10">
+        <h1 class="text-xl font-bold text-blue-600 flex items-center">
+            <span class="text-2xl mr-2">🤖</span> 共情引擎 (Empathy Engine v1.0)
+        </h1>
+        <div class="text-sm text-slate-500">跨学科交互式教学资源原型</div>
+    </header>
+
+    <main class="flex-1 flex overflow-hidden p-4 gap-4">
+        
+        <div class="w-1/2 flex flex-col gap-4">
+            
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 flex-1 flex flex-col">
+                <h2 class="text-lg font-bold mb-4 border-l-4 border-blue-500 pl-2">模块一：语料加工坊 (设置特征权重)</h2>
+                <div class="flex gap-2 mb-4">
+                    <input v-model="newWord" @keyup.enter="addWord" type="text" placeholder="输入情绪词汇，如：不及格、开心" class="flex-1 border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:border-blue-500">
+                    <button @click="addWord" class="bg-blue-500 text-white px-4 py-2 rounded-lg hover:bg-blue-600 transition">添加特征</button>
+                </div>
+                
+                <div class="overflow-y-auto flex-1 pr-2">
+                    <div v-if="dictionary.length === 0" class="text-slate-400 text-center mt-10">词典为空，请添加词汇</div>
+                    <div v-for="(item, index) in dictionary" :key="index" class="mb-4 p-3 bg-slate-50 rounded-lg border border-slate-100 flex items-center gap-4 transition-all">
+                        <span class="font-bold w-20 truncate">{{ item.word }}</span>
+                        <input type="range" min="-5" max="5" v-model.number="item.weight" class="flex-1 accent-blue-500">
+                        <span :class="{'text-red-500': item.weight < 0, 'text-green-500': item.weight > 0, 'text-slate-500': item.weight === 0}" class="font-mono font-bold w-8 text-right">
+                            {{ item.weight > 0 ? '+' : '' }}{{ item.weight }}
+                        </span>
+                        <button @click="removeWord(index)" class="text-red-400 hover:text-red-600 ml-2">×</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 flex-1 flex flex-col">
+                <h2 class="text-lg font-bold mb-4 border-l-4 border-purple-500 pl-2">模块二：决策画布 (构建 If-Else 逻辑)</h2>
+                <div class="flex gap-2 mb-4">
+                    <button @click="addRule" class="bg-purple-100 text-purple-700 border border-purple-200 px-4 py-2 rounded-lg hover:bg-purple-200 transition text-sm w-full">+ 新增逻辑分支</button>
+                </div>
+                
+                <div class="overflow-y-auto flex-1 pr-2">
+                    <div v-for="(rule, index) in rules" :key="index" class="mb-3 p-3 bg-purple-50 rounded-lg border border-purple-100 text-sm">
+                        <div class="flex items-center gap-2 mb-2">
+                            <span class="font-bold text-purple-800">IF</span>
+                            <span>情绪总分</span>
+                            <select v-model="rule.operator" class="border border-purple-200 rounded p-1 bg-white">
+                                <option value="<=">&lt;=</option>
+                                <option value=">=">&gt;=</option>
+                            </select>
+                            <input type="number" v-model.number="rule.threshold" class="w-16 border border-purple-200 rounded p-1 text-center">
+                            <button @click="removeRule(index)" class="text-red-400 hover:text-red-600 ml-auto">删除</button>
+                        </div>
+                        <div class="flex items-center gap-2">
+                            <span class="font-bold text-purple-800">THEN</span>
+                            <input type="text" v-model="rule.reply" placeholder="设定AI回复内容" class="flex-1 border border-purple-200 rounded p-1 px-2">
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="w-1/2 flex flex-col gap-4">
+            
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-5 h-1/2 flex flex-col">
+                <h2 class="text-lg font-bold mb-4 border-l-4 border-green-500 pl-2 flex justify-between">
+                    模块三：图灵沙盒 (仿真测试)
+                    <span class="text-sm font-normal text-slate-500">当前总分：<span class="font-bold text-green-600">{{ currentScore }}</span></span>
+                </h2>
+                
+                <div class="flex-1 overflow-y-auto mb-4 bg-slate-50 rounded-lg p-4 border border-slate-100" id="chatWindow">
+                    <div v-if="chatHistory.length === 0" class="text-center text-slate-400 mt-10">在此输入对话以测试你的算法...</div>
+                    <div v-for="(chat, index) in chatHistory" :key="index" class="mb-4 flex flex-col" :class="chat.role === 'user' ? 'items-end' : 'items-start'">
+                        <span class="text-xs text-slate-400 mb-1">{{ chat.role === 'user' ? '你 (User)' : '共情引擎 (AI)' }}</span>
+                        <div class="px-4 py-2 rounded-2xl max-w-[80%]" :class="chat.role === 'user' ? 'bg-blue-500 text-white rounded-tr-none' : 'bg-white border border-slate-200 text-slate-700 rounded-tl-none shadow-sm'">
+                            {{ chat.content }}
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex gap-2">
+                    <input v-model="userInput" @keyup.enter="sendMessage" type="text" placeholder="输入测试语句..." class="flex-1 border border-slate-300 rounded-lg px-4 py-2 focus:outline-none focus:border-green-500 bg-slate-50">
+                    <button @click="sendMessage" class="bg-green-500 text-white px-6 py-2 rounded-lg hover:bg-green-600 transition font-bold">发送</button>
+                </div>
+            </div>
+
+            <div class="bg-slate-900 rounded-xl shadow-lg border border-slate-700 p-4 h-1/2 flex flex-col relative overflow-hidden">
+                <div class="absolute top-0 left-0 w-full h-8 bg-slate-800 flex items-center px-4 border-b border-slate-700">
+                    <div class="flex gap-2">
+                        <div class="w-3 h-3 rounded-full bg-red-500"></div>
+                        <div class="w-3 h-3 rounded-full bg-yellow-500"></div>
+                        <div class="w-3 h-3 rounded-full bg-green-500"></div>
+                    </div>
+                    <span class="ml-4 text-xs text-slate-400 font-mono">Kernel Log (Debug Console)</span>
+                    <button @click="logs = []" class="ml-auto text-xs text-slate-400 hover:text-white">清除日志</button>
+                </div>
+                
+                <div class="flex-1 overflow-y-auto mt-6 p-2 terminal-text text-sm" id="logWindow">
+                    <transition-group name="log">
+                        <div v-for="(log, index) in logs" :key="log.id" class="mb-1 leading-relaxed break-words" :class="getLogColor(log.type)">
+                            <span class="text-slate-500 mr-2">[{{ log.time }}]</span>
+                            <span class="font-bold mr-1">[{{ log.type }}]</span>
+                            {{ log.msg }}
+                        </div>
+                    </transition-group>
+                    <div v-if="logs.length === 0" class="text-slate-600 italic mt-2">系统就绪，等待数据输入...</div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+</div>
+
+<script>
+const { createApp, ref, reactive, nextTick } = Vue
+
+createApp({
+    setup() {
+        // --- 响应式数据状态 (Vue 双向绑定) ---
+        const newWord = ref('')
+        const userInput = ref('')
+        const currentScore = ref(0)
+        
+        // 模块一：词典库 (模拟数据库存储)
+        const dictionary = reactive([
+            { word: '难过', weight: -3 },
+            { word: '不及格', weight: -4 },
+            { word: '进步', weight: 2 }
+        ])
+
+        // 模块二：决策规则库 (逻辑插卡)
+        const rules = reactive([
+            { operator: '<=', threshold: -3, reply: '别灰心，分数不能代表全部，我陪你一起分析原因好吗？' },
+            { operator: '>=', threshold: 2, reply: '太棒了！你的努力终于有了回报，继续保持！' }
+        ])
+
+        // 模块三：聊天记录
+        const chatHistory = reactive([])
+
+        // 模块四：系统日志
+        const logs = reactive([])
+        let logIdCounter = 0
+
+        // --- 核心方法 ---
+
+        // 1. 添加特征词
+        const addWord = () => {
+            const word = newWord.value.trim()
+            if (word && !dictionary.find(item => item.word === word)) {
+                dictionary.unshift({ word: word, weight: 0 })
+                writeLog('SYSTEM', `成功添加特征词库节点: [${word}]`)
+                newWord.value = ''
+            }
+        }
+        const removeWord = (index) => dictionary.splice(index, 1)
+
+        // 2. 添加/删除规则
+        const addRule = () => rules.push({ operator: '<=', threshold: 0, reply: '请设定回复' })
+        const removeRule = (index) => rules.splice(index, 1)
+
+        // 3. 核心情感计算与处理引擎 (对应论文底层算法)
+        const sendMessage = async () => {
+            const text = userInput.value.trim()
+            if (!text) return
+
+            // 存入用户消息
+            chatHistory.push({ role: 'user', content: text })
+            writeLog('INPUT', `接收到数据流: "${text}"`)
+            userInput.value = ''
+            scrollToBottom('chatWindow')
+
+            let score = 0
+            let matchedWords = []
+
+            // A. 文本扫描与分词加权
+            writeLog('PROCESS', '启动语义特征扫描...')
+            dictionary.forEach(item => {
+                if (text.includes(item.word)) {
+                    score += item.weight
+                    matchedWords.push(item.word)
+                    writeLog('MATCH', `命中关键词 [${item.word}], 权重映射: ${item.weight > 0 ? '+' : ''}${item.weight}`)
+                }
+            })
+
+            currentScore.value = score
+            writeLog('COMPUTE', `遍历完成，聚合运算总分 (Sum) = ${score}`)
+
+            // B. 逻辑决策流判定 (If-Else 遍历)
+            let aiReply = "我不太明白你的意思，能换个说法吗？" // 默认回复 (Fallback)
+            let ruleMatched = false
+
+            writeLog('PROCESS', '进入布尔决策树匹配...')
+            for (let i = 0; i < rules.length; i++) {
+                const rule = rules[i]
+                let isMatch = false
+                
+                if (rule.operator === '<=' && score <= rule.threshold) isMatch = true
+                if (rule.operator === '>=' && score >= rule.threshold) isMatch = true
+
+                if (isMatch) {
+                    aiReply = rule.reply
+                    ruleMatched = true
+                    writeLog('DECISION', `满足分支条件: 总分 ${score} ${rule.operator} ${rule.threshold}，执行跳转流。`)
+                    break // 匹配到第一条规则即跳出循环
+                }
+            }
+
+            if (!ruleMatched) {
+                writeLog('WARN', '未匹配到任何逻辑分支条件，调用默认输出栈。')
+            }
+
+            // 模拟 AI 思考延迟，增加拟真度
+            setTimeout(() => {
+                chatHistory.push({ role: 'ai', content: aiReply })
+                writeLog('OUTPUT', `执行输出指令: "${aiReply}"`)
+                scrollToBottom('chatWindow')
+            }, 600)
+        }
+
+        // 4. 日志打印系统 (Debug支撑)
+        const writeLog = (type, msg) => {
+            const now = new Date()
+            const timeStr = `${now.getHours().toString().padStart(2, '0')}:${now.getMinutes().toString().padStart(2, '0')}:${now.getSeconds().toString().padStart(2, '0')}.${now.getMilliseconds().toString().padStart(3, '0')}`
+            logs.push({ id: logIdCounter++, time: timeStr, type, msg })
+            scrollToBottom('logWindow')
+        }
+
+        const getLogColor = (type) => {
+            switch(type) {
+                case 'INPUT': return 'text-blue-400'
+                case 'MATCH': return 'text-green-400'
+                case 'COMPUTE': return 'text-purple-400'
+                case 'DECISION': return 'text-yellow-400'
+                case 'WARN': return 'text-red-400'
+                case 'OUTPUT': return 'text-teal-400'
+                default: return 'text-slate-300'
+            }
+        }
+
+        // 工具函数：滚动到底部
+        const scrollToBottom = async (elementId) => {
+            await nextTick()
+            const el = document.getElementById(elementId)
+            if (el) el.scrollTop = el.scrollHeight
+        }
+
+        return {
+            newWord, userInput, currentScore, dictionary, rules, chatHistory, logs,
+            addWord, removeWord, addRule, removeRule, sendMessage, getLogColor
+        }
+    }
+}).mount('#app')
+</script>
+
+</body>
+</html>
